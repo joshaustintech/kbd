@@ -1,0 +1,6 @@
+[build]
+# Entry HTML (its sibling Cargo.toml is the build manifest). Pointing this
+# at the Cargo.toml instead makes bare `trunk build`/`serve` fall back to a
+# missing ./index.html and fail with "neither a <link data-trunk/> nor <body>".
+target = "crates/kbd/index.html"
+dist = "dist"

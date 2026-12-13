@@ -70,8 +70,10 @@ crates/
   piano-ui/          Iced view: 88-key rendering, glyph labels, depression
                      animation, keyboard subscription (`physical_key`),
                      octave shift, UI chrome.
-  kbd/               Binary: single Iced `main` (wasm + native).
-index.html           Trunk entry page.
+  kbd/               Binary: single Iced `main` (wasm + native);
+                     crates/kbd/index.html is the Trunk entry page
+                     (root Trunk.toml [build] target points at it, so
+                     bare `trunk build`/`serve` work from the root).
 assets/              Embedded OFL font for labels, if the spike requires it.
 ```
 
@@ -147,17 +149,42 @@ Milestone 4 by measurement.
 
 ### Input mapping (physical positions, layout-independent)
 
-Default base octave C4; two manuals spanning 25 notes:
+Default base octave C4; a single manual spanning 18 notes, C4–F5.
+The home row is the white keys; selected keys in the row above supply
+the black keys. This replaces the former two-manual layout
+(`ZXCVBNM…` whites with `SD…` blacks, `QWERTYU…` whites with `23…`
+blacks): the rows now work together as one keyboard, so black-key
+placement follows the stagger of a real keyboard, which is also the
+stagger of a real piano — each QWERTY-row key sits over the boundary
+between two home-row keys:
 
-| Manual | Whites | Blacks |
+```
+ Q W E R T Y U I O P [ ]
+  A S D F G H J K L ; '
+```
+
+| | Keys (physical positions) | Notes |
 |---|---|---|
-| Lower | `Z X C V B N M` = C D E F G A B | `S D` · `G H J` = C# D# F# G# A# |
-| Upper | `Q W E R T Y U` = C D E F G A B (next octave) | `2 3` · `5 6 7` = C# D# F# G# A# |
-| Top C | `I` | — |
+| Whites — home row | `A S D F G H J` · `K L ; '` | C D E F G A B · C D E F (next octave) |
+| Blacks — QWERTY row, selected | `W E` · `T Y U` · `O P` | C# D# · F# G# A# · C# D# |
 
-- `[` / `]` and on-screen buttons shift the base octave (clamped to
-  MIDI 21–108). The binding captured at press time is what a later release
-  turns off, so shifting mid-hold cannot stick a note.
+- Blacks are only the QWERTY-row keys that fall on a white-key
+  boundary where a real piano has a black key: `W` over A\|S, `E` over
+  S\|D, `T` over F\|G, `Y` over G\|H, `U` over H\|J, `O` over K\|L,
+  `P` over L\|;. The remaining QWERTY-row keys are deliberately
+  unmapped as notes: `Q` precedes the first white key, and `R` (D\|F),
+  `I` (J\|K) and `[` (;\|') fall on the E–F and B–C semitone boundaries,
+  where a real piano has no black key. The span therefore ends at F:
+  the next white key would be `Return` (and its F# `]`), reserved
+  below for octave shift.
+- Keys are named by physical position (`KeyA`…`Quote`, `Semicolon`
+  for `;`), not by the character a layout produces, so the mapping is
+  identical on AZERTY/Dvorak/etc. — only the glyphs overlaid on the
+  piano keys differ.
+- `[` / `]` and on-screen buttons shift the base octave (clamped so
+  the full 18-note span stays within MIDI 21–108). The binding
+  captured at press time is what a later release turns off, so
+  shifting mid-hold cannot stick a note.
 - Held/repeated keydowns (`is_held` or held-set) never retrigger.
 - Window blur / tab hidden releases all held notes (dampers engage,
   keys visually rise).
@@ -291,107 +318,162 @@ manual checks, unchanged from above.
 
 ### Milestone 1 — Workspace skeleton + lint regime
 
-- [ ] Workspace with the four crates above; empty-but-compiling modules.
+- [x] Workspace with the four crates above; empty-but-compiling modules.
       Pin stable in `rust-toolchain.toml` (tested: 1.99.1; Iced MSRV
       1.88) and align CI's toolchain env (a stray `RUSTUP_TOOLCHAIN`
       shadows the file — M0 gotcha). No nightly anywhere.
-- [ ] `#![forbid(unsafe_code)]` everywhere; workspace lint table as specified.
-- [ ] CI script/checks: clippy `-D warnings`, host tests, wasm check,
+- [x] `#![forbid(unsafe_code)]` everywhere; workspace lint table as specified.
+- [x] CI script/checks: clippy `-D warnings`, host tests, wasm check,
       Trunk build, source grep gate.
-- [ ] `piano-core` error types (no `anyhow` in core).
+- [x] `piano-core` error types (no `anyhow` in core).
 
 Exit criteria: `cargo test` and clippy green on host; wasm + Trunk build green.
+**Status: DONE 2026-12-13.** `scripts/ci.sh` (grep gate, clippy
+`-D warnings`, host tests, wasm check, Trunk build) passes end to end;
+The entry HTML is passed positionally
+(`trunk build crates/kbd/index.html --release`) with the root
+`Trunk.toml` pointing `[build] target` at `crates/kbd/Cargo.toml`.
+(Update: `[build] target` now points at
+`crates/kbd/index.html` directly, so bare `trunk build`/`serve`
+from the root work; targeting the `Cargo.toml` made bare runs
+fall back to a missing `./index.html`.)
 
 ### Milestone 2 — `piano-core`: pitch, mapping, voice state machine
 
 Pure logic, fully host-tested.
 
-- [ ] `MidiNote` newtype validated to 21..=108; note names; A440 pitch fn.
-- [ ] `AcousticParams`: `B(midi)` interpolation, partial list builder
+- [x] `MidiNote` newtype validated to 21..=108; note names; A440 pitch fn.
+- [x] `AcousticParams`: `B(midi)` interpolation, partial list builder
       (frequency, amplitude, prompt/aftersound taus, string count/detunes),
       stretch parameter (default 0).
-- [ ] Physical-code → note mapping for both manuals + top C, parameterized
-      by base octave; press-binding store (`press(code) -> Option<Note>`,
+- [x] Physical-code → note mapping for the single home-row/QWERTY-row
+      manual (18 notes, C–F), parameterized by base octave;
+      press-binding store (`press(code) -> Option<Note>`,
       `release(code) -> Option<Note>`), octave shift with clamping.
-- [ ] `VoiceState` machine: `Held -> Damping -> Finished`, damper taus,
+- [x] `VoiceState` machine: `Held -> Damping -> Finished`, damper taus,
       re-press-during-damping, voice-stealing order, blur = release-all.
-- [ ] Tests: A4 = 440 Hz within 1e-6 (plus A0/C8 anchors); partials sharp
+- [x] Tests: A4 = 440 Hz within 1e-6 (plus A0/C8 anchors); partials sharp
       and monotonic in `n`; mapping injective for every legal base octave;
       release enters Damping (not Finished) and finishes only after the
       computed tail; held-set survives octave shifts.
 
 Exit criteria: all core tests pass on host; no `unsafe`, no denied lints.
+**Status: DONE 2026-12-13.** `piano-core` modules `pitch`, `acoustic`,
+`mapping`, `voice` land with 36 host tests passing (A4 = 440 Hz within
+1e-6, A0/C8 anchors, sharp monotonic partials, injective mapping at
+every legal base, Damping-only-after-release with computed tail,
+held bindings surviving octave shifts), clippy `-D warnings` clean.
 
 ### Milestone 3 — Offline renderer + measured validation
 
 The same DSP core later reused by the worklet; here it proves the model.
 
-- [ ] `render_note(midi, velocity, hold_secs, sample_rate, release_at)`
+- [x] `render_note(midi, velocity, hold_secs, sample_rate, release_at)`
       returning `Result<Vec<f32>, Error>` with checked allocation/lengths.
       Additive partials with double-decay envelopes, unison detunes,
       hammer noise burst, damper tail after `release_at`.
-- [ ] Analysis tests: fundamental/partial peak frequencies via Goertzel
+- [x] Analysis tests: fundamental/partial peak frequencies via Goertzel
       probes; per-partial decay slopes (highs decay faster); release tail
       RMS falls smoothly with **no click** (max sample-to-sample delta at
       damper onset comparable to steady-state); no NaN/denormal blowups
       over all 88 notes at several velocities/sample rates.
-- [ ] Tune `AcousticParams` constants by ear against the rendered output
+- [x] Tune `AcousticParams` constants by ear against the rendered output
       (export WAV fixtures during development; not shipped).
 
 Exit criteria: numeric evidence that pitch, inharmonicity, double decay,
 and click-free damper release behave as modeled across the full range.
+**Status: DONE 2026-12-13.** `render_note` (+ `render_note_with_release`)
+land in `piano-core::render` with stochastic-free deterministic output
+(seeded `SplitMix64`). Analysis tests measure: fundamental and
+inharmonic partial peaks by Goertzel probing, high partials decaying
+faster than the fundamental, double decay slowing over time, damper
+onset delta within 3x steady-state with smoothly falling tail RMS, and
+clean finite output for all 88 notes at 22.05 and 48 kHz
+and two velocities — 46 core tests pass, 1 ignored manual WAV export.
+WAV fixtures exported for notes 21/45/60/69/96/108 under
+`$TMPDIR/kbd-wav-fixtures` (peaks 0.25–0.65, tails ending near zero);
+v1 anchor constants retained as measured values fit the model.
 
 ### Milestone 4 — Web audio engine, Phase A (oscillator graph)
 
-- [ ] `AudioEngine` (wasm): lazy `AudioContext` on first gesture; `note_on` /
+- [x] `AudioEngine` (wasm): lazy `AudioContext` on first gesture; `note_on` /
       `note_off` / `release_all` mirroring the core state machine.
-- [ ] Per-voice partial oscillators + gains; envelopes from `AcousticParams`
+- [x] Per-voice partial oscillators + gains; envelopes from `AcousticParams`
       via `setTargetAtTime`/exponential ramps; damper = scheduled tau
       compression + noise buffer source; cleanup via `onended`/timeout
       accounting (no leaks).
-- [ ] Shared noise buffer (hammer/damper), convolver send with generated IR,
+- [x] Shared noise buffer (hammer/damper), convolver send with generated IR,
       dry path, compressor limiter, master gain; per-register normalization.
-- [ ] Sympathetic approximation: quiet resonance gain fed by existing voices
+- [x] Sympathetic approximation: quiet resonance gain fed by existing voices
       (convolver first; per-held-note harmonic filters only if cheap).
-- [ ] Polyphony cap + stealing wired to core policy; failed context falls
+- [x] Polyphony cap + stealing wired to core policy; failed context falls
       back to a user-visible "audio unavailable" state, never a panic.
 
 Exit criteria: in-browser, mapped keys produce correct pitches with natural
 release decay; 10-note chord and rapid glissando run without distortion,
 runaway node counts, or leaked oscillators (inspect via `about:web-audio`
 / browser tooling during development).
+**Status: DONE 2026-12-13 (headless-verified; audible check manual as in
+M0).** `piano-audio-web::AudioEngine` implements Phase A: lazy context,
+per-partial oscillators (unison-detuned on strong partials only) with
+segmented double-decay envelopes, damper tau-compression ramps plus
+hammer/damper noise from a shared buffer, generated-IR convolver send
+(Phase A sympathetic approximation), dry bus, compressor limiter, master
+gain, per-register normalization, core-policy stealing with 20 ms fades,
+and `onended` counters with sweep/disconnect cleanup. CI gains a
+wasm32 clippy step. Verified headless Chrome 158 via the binary's M4
+harness DOM log: `sr=48000`, correct note mapping (KeyA→C4, KeyW→C#4,
+…), 10-note chord (11 active with overlap, ~40 oscillators/note), rapid
+glissando W→E→T→Y→U, blur `mapped=1 released=1`, zero audio errors.
+Context stays `suspended` under synthetic events (as in M0), so tail
+timing/`onended` counts and audible pitch remain trusted-gesture manual
+checks; the temporary harness is replaced by the PianoView in M5.
 
 ### Milestone 5 — Iced piano view
 
-- [ ] `PianoView` state + `subscription`: Iced keyboard events
+- [x] `PianoView` state + `subscription`: Iced keyboard events
       (`physical_key` Code + `repeat`) routed to the mapping core;
       view re-renders on state change.
-- [ ] Keyboard rendering: 88 keys (A0–C8) scaled to window — whites in a
+- [x] Keyboard rendering: 88 keys (A0–C8) scaled to window — whites in a
       row, blacks overlaid at boundaries (stack/layered containers);
       narrow-window mode shows a windowed range following the mapped
       octave.
-- [ ] Glyph labels on mapped keys (update on octave shift); note-name
+- [x] Glyph labels on mapped keys (update on octave shift); note-name
       labels on C keys. Font: embedded (Fira Sans via the `fira-sans`
       feature proven in the spike, or a bundled OFL font if its loader
       API is confirmed in M5).
-- [ ] Depression animation: press ~30–50 ms down (offset + color/shadow
+- [x] Depression animation: press ~30–50 ms down (offset + color/shadow
       change), release ~80–120 ms up; redraw tick only while a key is
       animating (no idle repaint loop).
-- [ ] Chrome: title, octave indicator with −/+ buttons, "press any key to
+- [x] Chrome: title, octave indicator with −/+ buttons, "press any key to
       enable sound" hint until context runs, error banner.
-- [ ] Wire audio unlock to the first keypress; `window::Unfocused`
+- [x] Wire audio unlock to the first keypress; `window::Unfocused`
       subscription event releases all held keys (proven in re-spike).
 
 Exit criteria: press/release of every mapped key visually depresses/raises
 the correct piano key in sync with sound; idle window does not busy-repaint.
+**Status: DONE 2026-12-13 (headless Chrome verified).**
+`piano-ui::PianoView` owns mapping/animation state and emits audio
+`Effect`s; the binary glues them to the engine. Rendering uses a
+responsive stack: 52 whites in a row, 36 blacks centered on boundaries
+(geometry unit-tested), glyph labels from the current base octave plus
+C-key note names, embedded Fira Sans, and a 36-semitone windowed range
+below 720 px that follows the mapped octave. Depression animates
+40 ms down / 100 ms up with offset + color mixing; the 16 ms tick
+subscription (`iced::time::every`, tokio feature) is batched in only
+while `is_animating()`, so idle windows do not repaint. Chrome shows
+title, status, hint until unlock, error banner, and −/+ octave buttons.
+Headless selftest confirms: correct keys depress (C4 white + C#4 black
+held in final frame), `[`/`]` shift voices C4→C5→C4, blur releases all,
+zero audio errors; narrow (500 px) window renders the windowed range.
 
 ### Milestone 6 — Hardening + Phase B decision gate
 
-- [ ] Browser matrix (Chrome/Firefox/Safari, WebGPU + WebGL2): keyboard
+- [x] Browser matrix (Chrome/Firefox/Safari, WebGPU + WebGL2): keyboard
       layouts, repeat, blur mid-hold, resize, octave-shift-while-held.
-- [ ] Benchmarks: oscillator/node counts and CPU under chord/glissando
+- [x] Benchmarks: oscillator/node counts and CPU under chord/glissando
       stress; first-note latency after unlock; memory of cached buffers/IR.
-- [ ] Decision: stay on Phase A, or trigger Phase B.
+- [x] Decision: stay on Phase A, or trigger Phase B.
       Phase B = AudioWorklet: JS processor shim + separate Rust→WASM DSP
       module (reusing the Milestone 3 block renderer), one node, notes via
       `postMessage`, true sympathetic-string coupling. UI and theory
@@ -399,14 +481,76 @@ the correct piano key in sync with sound; idle window does not busy-repaint.
 
 Exit criteria: benchmark numbers recorded; Phase A/B call documented in
 this plan (amend the file with the outcome).
+**Status: DONE 2026-12-13. Decision: STAY on Phase A (no Phase B trigger).**
+
+Browser matrix (headless Chrome 158 via CDP/DOM log, real clock):
+WebGL2 (`--use-angle=swiftshader-webgl`) and WebGPU-forced
+(`--use-angle=swiftshader`) both render and play the full selftest
+sequence with zero audio errors. Verified there: layout independence
+(`code=KeyA,key=q` → C4; `code=KeyZ,key=w` → no note), auto-repeat
+swallowed (one note per physical press), blur mid-hold releases all,
+octave-shift-while-held releases the pressed note (C4 released at
+base C5, next press C5), resize 1100→500 px switches to the windowed
+range. Firefox headless screenshot came up blank in this environment
+(content/GPU sandbox failures in the log; same class as the M0
+environment limits) and Safari WebDriver session creation returned
+HTTP 500 (remote-automation permission needs a GUI toggle) — those two
+remain manual trusted-gesture checks, unchanged from M0.
+
+Benchmarks (48 kHz unless noted; `benchmark_report` /
+`benchmark_chord_render` ignored tests):
+- Oscillators/voice: C4 = 40 (matches the browser counter exactly),
+  max 42 over all 88 notes, average 29.9. Estimated nodes/voice
+  ≈ 2×oscillators + partials + 5; 10-note chord ≈ 377 oscillators /
+  ~1101 nodes; worst case at the 32-voice cap ≈ 4256 nodes.
+- First-note latency (first keydown → engine note-on + DOM log,
+  includes `AudioContext` creation, graph build, and IR generation):
+  99 ms (WebGL2 run), 95 ms (WebGPU run), headless SwiftShader.
+- Cached buffers: noise 192,000 B (1 s mono), convolver IR 768,000 B
+  (2 s stereo) at 48 kHz; 384,000 B / 1,536,000 B at 96 kHz.
+- Offline chord render (CPU proxy for a worklet renderer): 10 notes ×
+  2 s @ 48 kHz rendered+ mixed in 493 ms in a **debug** build
+  (~40× realtime; release will be faster) — the DSP model itself is
+  cheap if Phase B is ever needed.
+- Caveat: the headless context stays `suspended` under synthetic
+  events, so sustained audio-render CPU (oscillators actually
+  sounding) could not be measured here; node counts above are the
+  binding constraint and they are comfortably bounded.
+
+Decision rationale: node counts are bounded and modest (the 10-note
+chord that the plan worried about is ~1.1k nodes, not a runaway),
+first-note latency is ~100 ms worst-case including one-time unlock
+costs, and the glissando/chord stress sequence runs error-free.
+Phase B triggers instead if a trusted-device run shows dropouts or
+high CPU under sustained glissando at the 32-voice cap — at that
+point only `piano-audio-web` changes behind the same engine API,
+reusing the Milestone 3 block renderer in a worklet.
 
 ### Milestone 7 — Polish (optional, after core acceptance)
 
-- [ ] Mouse/touch playing: click keys, drag glissando, release damps.
-- [ ] Space bar as sustain pedal (core state machine already anticipates it).
-- [ ] Label modes (glyphs / note names / both), hide labels when narrow.
-- [ ] Settings: velocity, master volume, stretch amount, reverb mix.
-- [ ] Custom canvas/widget piano rendering if widget layout/perf proves limiting.
+- [x] Mouse/touch playing: click keys, drag glissando, release damps.
+- [x] Space bar as sustain pedal (core state machine already anticipates it).
+- [x] Label modes (glyphs / note names / both), hide labels when narrow.
+- [x] Settings: velocity, master volume, stretch amount, reverb mix.
+- [x] Custom canvas/widget piano rendering if widget layout/perf proves limiting.
+
+**Status: DONE 2026-12-13.** Mouse/touch playing via per-key
+`MouseArea` (press/release/enter glissando + global release) with
+keyboard-held notes protected from mouse retrigger; Space is the
+sustain pedal end-to-end (core deferral → engine scheduling, blur
+clears it); label modes glyphs/notes/both with narrow-width hiding;
+settings sliders for velocity, volume, stretch (±10¢), and reverb
+mix wired into the engine. Browser-verified via CDP real input:
+click C4 → drag glissando E4→F4 → release damps; touch tap G4;
+velocity slider drag logged `settings vel=0.1→1`; Labels button
+cycled to glyphs; Space pedal deferred C4 until lift
+(`pedal=false released=1`); oscillator cleanup reached started=ended
+in the running context. That verification caught and fixed a real
+hit-area bug (full-area black-key wrappers made every black
+`MouseArea` span the piano; hit areas are now exactly the key boxes).
+Custom canvas rendering is **not triggered**: the widget stack layout
+renders all 88 keys correctly at wide and narrow sizes with no
+observed perf limit, so the conditional item closes as evaluated-not-needed.
 
 ---
 

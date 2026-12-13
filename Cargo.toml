@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/piano-core",
+    "crates/piano-audio-web",
+    "crates/piano-ui",
+    "crates/kbd",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+piano-core = { path = "crates/piano-core" }
+piano-audio-web = { path = "crates/piano-audio-web" }
+piano-ui = { path = "crates/piano-ui" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+
+[profile.release]
+overflow-checks = false

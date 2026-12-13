@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0" />
+        <title>kbd — piano player, player piano</title>
+        <link data-trunk rel="rust" data-bin="kbd" data-bindgen-target="web" data-keep-debug data-wasm-opt="0" />
+        <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            html, body { margin: 0; height: 100%; overflow: hidden; background: #101014; }
+            canvas { display: block; }
+            #m4-log {
+                display: none;
+                position: fixed; left: 8px; bottom: 8px; z-index: 999;
+                max-width: 60rem; max-height: 40vh; overflow: auto;
+                background: #101018ee; color: #7dff8a;
+                font: 11px/1.45 ui-monospace, monospace;
+                padding: 8px 10px; white-space: pre-wrap;
+                border: 1px solid #2a2a3a; border-radius: 6px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="m4-log">m4 harness log</div>
+        <script>
+        (function () {
+            var logEl = document.getElementById("m4-log");
+            function log(line) { if (logEl) { logEl.textContent += "\n" + line; } }
+            if (window.location.search.indexOf("selftest=1") === -1) { return; }
+            logEl.style.display = "block";
+            log("JS selftest armed");
+            try {
+                var probe = document.createElement("canvas");
+                log("JS hasGPU=" + ("gpu" in navigator) +
+                    " webgl2=" + (probe.getContext("webgl2") !== null));
+            } catch (e) { log("JS probe error " + e); }
+            var firstDownAt = 0;
+            var latencyLogged = false;
+            new MutationObserver(function () {
+                if (!latencyLogged && firstDownAt > 0 &&
+                    logEl.textContent.indexOf("down ->") !== -1) {
+                    latencyLogged = true;
+                    window.__kbLatencyMs = performance.now() - firstDownAt;
+                    log("JS first-note latency ms=" + window.__kbLatencyMs.toFixed(1));
+                }
+            }).observe(logEl, { childList: true, characterData: true, subtree: true });
+            function key(type, code) {
+                var targets = [];
+                var c = document.querySelector("canvas");
+                if (c) { targets.push(c); }
+                targets.push(window);
+                targets.push(document.body);
+                for (var i = 0; i < targets.length; i++) {
+                    targets[i].dispatchEvent(new KeyboardEvent(type,
+                        { key: code.replace("Key", "").toLowerCase(), code: code, bubbles: true, cancelable: true }));
+                }
+            }
+            function rawKey(type, code, keyChar, repeat) {
+                var targets = [];
+                var c = document.querySelector("canvas");
+                if (c) { targets.push(c); }
+                targets.push(window);
+                targets.push(document.body);
+                for (var i = 0; i < targets.length; i++) {
+                    targets[i].dispatchEvent(new KeyboardEvent(type,
+                        { key: keyChar, code: code, repeat: !!repeat, bubbles: true, cancelable: true }));
+                }
+            }
+            function down(code) { key("keydown", code); log("JS down " + code); }
+            function up(code) { key("keyup", code); log("JS up " + code); }
+            var chord = ["KeyA","KeyS","KeyD","KeyF","KeyG","KeyH","KeyJ","KeyK","KeyL","Semicolon"];
+            var started = false;
+            function run() {
+                if (started) { return; }
+                started = true;
+                setTimeout(function () { firstDownAt = performance.now(); down("KeyA"); }, 300);
+                setTimeout(function () { down("KeyW"); }, 700);
+                setTimeout(function () { up("KeyA"); up("KeyW"); }, 1100);
+                setTimeout(function () { chord.forEach(down); }, 1500);
+                setTimeout(function () { chord.forEach(up); }, 2400);
+                setTimeout(function () { down("KeyW"); }, 2800);
+                setTimeout(function () { up("KeyW"); down("KeyE"); }, 2950);
+                setTimeout(function () { up("KeyE"); down("KeyT"); }, 3100);
+                setTimeout(function () { up("KeyT"); down("KeyY"); }, 3250);
+                setTimeout(function () { up("KeyY"); down("KeyU"); }, 3400);
+                setTimeout(function () { up("KeyU"); }, 3550);
+                setTimeout(function () { down("KeyA"); }, 3900);
+                setTimeout(function () {
+                    window.dispatchEvent(new Event("blur", { bubbles: true }));
+                    document.dispatchEvent(new Event("blur", { bubbles: true }));
+                    var c = document.querySelector("canvas");
+                    if (c) {
+                        c.dispatchEvent(new Event("blur", { bubbles: true }));
+                        c.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+                    }
+                    log("JS blur while KeyA held");
+                }, 4300);
+                setTimeout(function () { up("KeyA"); }, 4700);
+                setTimeout(function () { down("BracketRight"); }, 5100);
+                setTimeout(function () { up("BracketRight"); down("KeyA"); }, 5300);
+                setTimeout(function () { up("KeyA"); }, 5500);
+                setTimeout(function () { down("BracketLeft"); }, 5700);
+                setTimeout(function () { up("BracketLeft"); }, 5900);
+                // Repeat: held-set must swallow auto-repeat (one note only).
+                setTimeout(function () { log("JS phase repeat"); down("KeyA"); }, 6500);
+                setTimeout(function () { rawKey("keydown", "KeyA", "a", true); }, 6700);
+                setTimeout(function () { rawKey("keydown", "KeyA", "a", true); }, 6900);
+                setTimeout(function () { up("KeyA"); }, 7100);
+                // Layout: AZERTY-style divergent logical chars, physical code wins.
+                setTimeout(function () { log("JS phase layout"); rawKey("keydown", "KeyA", "q", false); }, 7300);
+                setTimeout(function () { rawKey("keyup", "KeyA", "q", false); }, 7500);
+                setTimeout(function () { rawKey("keydown", "KeyZ", "w", false); }, 7700);
+                setTimeout(function () { rawKey("keyup", "KeyZ", "w", false); }, 7900);
+                // Octave shift while held: release must turn off C4, not C5.
+                setTimeout(function () { log("JS phase octave-held"); down("KeyA"); }, 8100);
+                setTimeout(function () { down("BracketRight"); }, 8300);
+                setTimeout(function () { up("KeyA"); }, 8500);
+                setTimeout(function () { up("BracketRight"); down("KeyA"); }, 8700);
+                setTimeout(function () { up("KeyA"); down("BracketLeft"); }, 8900);
+                setTimeout(function () { up("BracketLeft"); }, 9100);
+                // Space pedal: C4 released under pedal stays held until pedal lifts.
+                setTimeout(function () { log("JS phase pedal"); down("Space"); }, 9500);
+                setTimeout(function () { down("KeyA"); }, 9700);
+                setTimeout(function () { up("KeyA"); }, 9900);
+                setTimeout(function () { up("Space"); }, 10100);
+                // Final held keys stay down for the screenshot: C4 white + C#4 black.
+                setTimeout(function () { down("KeyA"); down("KeyW"); }, 10500);
+                setTimeout(function () { log("JS selftest done"); }, 10900);
+            }
+            var observer = new MutationObserver(function () {
+                if (document.querySelector("canvas")) {
+                    observer.disconnect();
+                    log("JS canvas appeared");
+                    setTimeout(run, 800);
+                }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+            setTimeout(function () { observer.disconnect(); log("JS start after timeout"); run(); }, 12000);
+        })();
+        </script>
+    </body>
+</html>
