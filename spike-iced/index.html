@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0" />
+        <title>kbd M0 re-spike — Iced</title>
+        <link data-trunk rel="rust" data-bin="kbd-spike-iced" data-bindgen-target="web" data-keep-debug data-wasm-opt="0" />
+        <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            html, body { margin: 0; height: 100%; overflow: hidden; }
+            canvas { display: block; }
+            #spike-log {
+                position: fixed; left: 8px; bottom: 8px; z-index: 999;
+                max-width: 52rem; max-height: 45vh; overflow: auto;
+                background: #101018ee; color: #7dff8a;
+                font: 11px/1.45 ui-monospace, monospace;
+                padding: 8px 10px; white-space: pre-wrap;
+                border: 1px solid #2a2a3a; border-radius: 6px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="spike-log">spike DOM log: JS probes below, Rust appends framework + audio lines</div>
+        <script>
+        (function () {
+            var logEl = document.getElementById("spike-log");
+            function log(line) {
+                console.log("[spike-js] " + line);
+                if (logEl) { logEl.textContent += "\n" + line; }
+            }
+            function logText() { return logEl ? logEl.textContent : ""; }
+            log("JS crossOriginIsolated=" + window.crossOriginIsolated +
+                " hasGPU=" + ("gpu" in navigator) +
+                " userAgent=" + navigator.userAgent);
+            if (window.location.search.indexOf("selftest=1") === -1) { return; }
+            log("JS self-test armed (?selftest=1)");
+
+            function key(type, init, target) {
+                var ev = new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init));
+                target.dispatchEvent(ev);
+                log("JS dispatched " + type + " key=" + init.key + " code=" + init.code +
+                    " repeat=" + !!init.repeat + " -> " + describe(target) +
+                    " defaultPrevented=" + ev.defaultPrevented);
+                return ev;
+            }
+            function describe(t) {
+                if (t === window) { return "window"; }
+                if (!t || !t.tagName) { return String(t); }
+                return t.tagName + (t.id ? "#" + t.id : "") +
+                    (t.getAttribute && t.getAttribute("tabindex") !== null ? "[tabindex]" : "");
+            }
+            // Adaptive target search: winit may listen on canvas/window/body;
+            // Sauron needs its tabindex root. Try each candidate with KeyA and
+            // watch the Rust-written DOM log for a reaction line.
+            function candidates() {
+                var list = [];
+                var seen = new Set();
+                function add(el, label) {
+                    if (el && !seen.has(el)) { seen.add(el); list.push({ el: el, label: label }); }
+                }
+                add(document.querySelector("canvas"), "canvas");
+                add(document.querySelector("[tabindex='0']"), "tabindex-div");
+                add(document.activeElement, "activeElement");
+                add(document.body, "body");
+                list.push({ el: window, label: "window" });
+                return list;
+            }
+            function appReacted(before) {
+                var after = logText().slice(before.length);
+                return /(ICE|SAU) (down|up|window)/.test(after) || /ICE window/.test(after);
+            }
+            var step = 0;
+            function tryNextCandidate(winner) {
+                var cands = candidates();
+                if (step >= cands.length) {
+                    log("JS self-test: NO candidate produced an app reaction; dispatching phases on body anyway");
+                    runPhases(document.body, "body(fallback)");
+                    return;
+                }
+                var c = cands[step++];
+                var before = logText();
+                log("JS probing candidate " + c.label + " (" + describe(c.el) + ") with KeyA keydown+keyup");
+                key("keydown", { key: "a", code: "KeyA", repeat: false }, c.el);
+                setTimeout(function () {
+                    key("keyup", { key: "a", code: "KeyA" }, c.el);
+                }, 200);
+                setTimeout(function () {
+                    if (appReacted(before)) {
+                        log("JS WINNER target=" + c.label + " (" + describe(c.el) + ")");
+                        runPhases(c.el, c.label);
+                    } else {
+                        tryNextCandidate(null);
+                    }
+                }, 700);
+            }
+            function runPhases(target, label) {
+                log("JS phases on winner=" + label);
+                setTimeout(function () {
+                    key("keydown", { key: "a", code: "KeyA", repeat: false }, target);
+                }, 300);
+                setTimeout(function () {
+                    key("keydown", { key: "a", code: "KeyA", repeat: true }, target);
+                }, 700);
+                setTimeout(function () {
+                    // AZERTY-in-QWERTY-position: physical KeyZ types "w".
+                    key("keydown", { key: "w", code: "KeyZ", repeat: false }, target);
+                }, 1100);
+                setTimeout(function () {
+                    key("keyup", { key: "a", code: "KeyA" }, target);
+                    key("keyup", { key: "w", code: "KeyZ" }, target);
+                }, 1500);
+                setTimeout(function () {
+                    // Blur-while-held: press KeyB then blur everywhere, no keyup.
+                    key("keydown", { key: "b", code: "KeyB", repeat: false }, target);
+                }, 1900);
+                setTimeout(function () {
+                    window.dispatchEvent(new Event("blur", { bubbles: true }));
+                    if (target !== window && target.dispatchEvent) {
+                        target.dispatchEvent(new Event("blur", { bubbles: true }));
+                        target.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+                    }
+                    log("JS dispatched blur+focusout WHILE KeyB HELD (no keyup follows)");
+                }, 2300);
+                setTimeout(function () {
+                    log("JS self-test done");
+                }, 2700);
+            }
+            // Wait until the app canvas/root exists (MutationObserver = immune
+            // to virtual-time racing wasm boot), then probe candidates.
+            var observer = new MutationObserver(function () {
+                if (document.querySelector("canvas") || document.querySelector("[tabindex='0']")) {
+                    observer.disconnect();
+                    window.__spikeStarted = true;
+                    log("JS self-test: app surface appeared");
+                    setTimeout(tryNextCandidate, 800);
+                }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+            setTimeout(function () {
+                observer.disconnect();
+                if (window.__spikeStarted) { return; }
+                log("JS self-test: fallback start after observer timeout");
+                tryNextCandidate(null);
+            }, 12000);
+        })();
+        </script>
+    </body>
+</html>

@@ -1,0 +1,9 @@
+[build]
+target = "index.html"
+
+# Deliberately NO Cross-Origin-Opener-Policy / Cross-Origin-Embedder-Policy
+# headers: a single-threaded build must not need SharedArrayBuffer isolation.
+# Milestone 0 verifies the app boots served by a plain static server.
+[serve]
+addresses = ["127.0.0.1"]
+port = 8087

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0" />
+        <title>kbd Milestone 0 spike</title>
+        <link data-trunk rel="rust" data-bin="kbd-spike-m0" data-bindgen-target="web" data-keep-debug data-wasm-opt="0" />
+        <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            html, body { margin: 0; height: 100%; }
+            canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+            #spike-log {
+                position: fixed; left: 8px; bottom: 8px; z-index: 999;
+                max-width: 52rem; max-height: 45vh; overflow: auto;
+                background: #101018ee; color: #7dff8a;
+                font: 11px/1.45 ui-monospace, monospace;
+                padding: 8px 10px; white-space: pre-wrap;
+                border: 1px solid #2a2a3a; border-radius: 6px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="spike-log">spike DOM log: JS probes below, Rust appends GPUI + web-sys + audio lines</div>
+        <script>
+        (function () {
+            var logEl = document.getElementById("spike-log");
+            function log(line) {
+                console.log("[spike-js] " + line);
+                if (logEl) { logEl.textContent += "\n" + line; }
+            }
+            log("JS crossOriginIsolated=" + window.crossOriginIsolated +
+                " hasGPU=" + ("gpu" in navigator) +
+                " userAgent=" + navigator.userAgent);
+            try {
+                var probe = document.createElement("canvas");
+                var gl2 = probe.getContext("webgl2");
+                log("JS webgl2 probe=" + (gl2 ? "available (" + gl2.getParameter(gl2.VERSION) + ")" : "UNAVAILABLE"));
+            } catch (e) {
+                log("JS webgl2 probe threw: " + e);
+            }
+            try {
+                var actx = new AudioContext();
+                log("JS AudioContext() pre-gesture state=" + actx.state + " sampleRate=" + actx.sampleRate);
+                actx.close();
+            } catch (e) {
+                log("JS AudioContext() pre-gesture threw: " + e);
+            }
+
+            if (window.location.search.indexOf("selftest=1") === -1) { return; }
+            log("JS self-test armed (?selftest=1): dispatching synthetic keyboard events");
+            function key(type, init, target) {
+                var ev = new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init));
+                (target || document.body).dispatchEvent(ev);
+                log("JS dispatched " + type + " key=" + init.key + " code=" + init.code + " repeat=" + !!init.repeat +
+                    " -> target=" + ((target && target.tagName) || "body") +
+                    " defaultPrevented=" + ev.defaultPrevented);
+            }
+            // Start only once GPUI's IME-mirror element exists. A
+            // MutationObserver fires on the real DOM mutation, so this is
+            // immune to --virtual-time-budget racing the wasm boot.
+            var observer = new MutationObserver(function () {
+                var found = document.querySelectorAll("input, textarea");
+                if (found.length === 0) { return; }
+                observer.disconnect();
+                log("JS self-test: GPUI mirror element appeared");
+                setTimeout(function () { runSelfTest(found[0]); }, 300);
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+            function runSelfTest(target) {
+                var inputs = document.querySelectorAll("input, textarea");
+                log("JS self-test: input elements=" + inputs.length +
+                    (inputs.length ? " first tag=" + inputs[0].tagName + " type=" + inputs[0].type : "") +
+                    " activeElement=" + (document.activeElement && document.activeElement.tagName));
+                // Prefer GPUI's hidden IME-mirror input if present; window
+                // listeners receive the events by bubbling either way.
+                log("JS self-test target=" + target.tagName);
+                key("keydown", { key: "a", code: "KeyA", repeat: false }, target);
+                setTimeout(function () {
+                    key("keydown", { key: "a", code: "KeyA", repeat: true }, target);
+                }, 400);
+                setTimeout(function () {
+                    // AZERTY-in-QWERTY-position: physical KeyZ types "w".
+                    key("keydown", { key: "w", code: "KeyZ", repeat: false }, target);
+                }, 800);
+                setTimeout(function () {
+                    key("keyup", { key: "a", code: "KeyA" }, target);
+                    key("keyup", { key: "w", code: "KeyZ" }, target);
+                }, 1200);
+                setTimeout(function () {
+                    window.dispatchEvent(new Event("blur", { bubbles: true }));
+                    log("JS dispatched window blur (note: no keyup follows)");
+                }, 1600);
+                setTimeout(function () {
+                    // Blur-while-held: press KeyB, blur, never send keyup.
+                    // If GPUI synthesizes no keyup on blur, its held-set
+                    // sticks and the final screenshot shows "b" pressed.
+                    key("keydown", { key: "b", code: "KeyB", repeat: false }, target);
+                }, 2000);
+                setTimeout(function () {
+                    window.dispatchEvent(new Event("blur", { bubbles: true }));
+                    log("JS dispatched window blur WHILE KeyB HELD (no keyup follows)");
+                }, 2400);
+                setTimeout(function () {
+                    log("JS self-test done");
+                }, 2800);
+            }
+        })();
+        </script>
+    </body>
+</html>

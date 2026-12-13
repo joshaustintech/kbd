@@ -1,0 +1,7 @@
+# Same pin as upstream GPUI hello_web example: gpui-macros 0.3.0 uses the
+# unstable str::trim_prefix API (only in the inspector-reflection module,
+# cfg'd in by debug_assertions), so stable cannot build dev profiles.
+[toolchain]
+channel = "nightly-2026-11-30"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]
